@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken'
+import { createKeySet } from './jwks.mjs'
 import log from './logger.mjs'
 
 function addPEMHeaders (headerlessPEMKey) {
@@ -13,9 +14,36 @@ function addRSAPublicKeyPEMHeaders(headerlessPEMKey) {
 
 const { RTCSTATS_JWT_PUBLIC_KEY } = process.env
 const { RTCSTATS_JWT_EGHT_PUBLIC_KEY } = process.env
+const { RTCSTATS_JWT_EGHT_JWKS_URL } = process.env
+const { RTCSTATS_JWT_EGHT_ISSUER } = process.env
 
 const formattedKeyJaaS = addPEMHeaders(RTCSTATS_JWT_PUBLIC_KEY)
-const formattedKeyEGHT = addRSAPublicKeyPEMHeaders(RTCSTATS_JWT_EGHT_PUBLIC_KEY)
+const formattedKeyEGHT = addRSAPublicKeyPEMHeaders(RTCSTATS_JWT_EGHT_PUBLIC_KEY || '')
+
+// The key set also holds keys that sign other token types. The issuer tells them apart.
+if (RTCSTATS_JWT_EGHT_JWKS_URL && !RTCSTATS_JWT_EGHT_ISSUER) {
+  throw new Error('RTCSTATS_JWT_EGHT_ISSUER is required when RTCSTATS_JWT_EGHT_JWKS_URL is set')
+}
+
+const keySetEGHT = RTCSTATS_JWT_EGHT_JWKS_URL && createKeySet(RTCSTATS_JWT_EGHT_JWKS_URL)
+const verifyOptionsEGHT = {
+  algorithms: ['RS256'],
+  ...(RTCSTATS_JWT_EGHT_ISSUER && { issuer: RTCSTATS_JWT_EGHT_ISSUER })
+}
+
+async function getEGHTKey (bearerToken) {
+  const kid = jwt.decode(bearerToken, { complete: true })?.header?.kid
+
+  if (keySetEGHT && kid) {
+    const key = await keySetEGHT.getKey(kid)
+
+    if (key || keySetEGHT.isLoaded()) {
+      return key
+    }
+  }
+
+  return formattedKeyEGHT
+}
 
 
 function isValidJaaSToken(authorization) {
@@ -29,10 +57,10 @@ function isValidJaaSToken(authorization) {
   }
 }
 
-function isValidEGHTToken(authorization) {
+async function isValidEGHTToken(authorization) {
   try {
     const bearerToken = authorization.substring(7)
-    const decodedToken = jwt.verify(bearerToken, formattedKeyEGHT)
+    const decodedToken = jwt.verify(bearerToken, await getEGHTKey(bearerToken), verifyOptionsEGHT)
 
     return decodedToken;    
   } catch (error) {
@@ -40,11 +68,11 @@ function isValidEGHTToken(authorization) {
   }
 }
 
-export default (req, res, next) => {
+export default async (req, res, next) => {
   const { headers: { authorization = '' } = {} } = req
 
   if (authorization.startsWith('Bearer ')) {
-    const decodedToken = isValidJaaSToken(authorization) || isValidEGHTToken(authorization);
+    const decodedToken = isValidJaaSToken(authorization) || await isValidEGHTToken(authorization);
     
     if (decodedToken) {
       req.user = decodedToken
