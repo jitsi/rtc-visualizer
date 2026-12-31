@@ -17,6 +17,7 @@ const {
   APP_PORT,
   RTCSTATS_JWT_PUBLIC_KEY,
   RTCSTATS_JWT_EGHT_PUBLIC_KEY,
+  RTCSTATS_JWT_EGHT_JWKS_URL,
   RTCSTATS_FILES_ENDPOINT
 } = process.env
 
@@ -42,9 +43,9 @@ async function startServer () {
     router.use('/rtc-visualizer/config', config)
   }
 
-  // Enable JWT-protected routes only if a JWT public key is provided in the environment.
+  // Enable JWT-protected routes only if a JWT public key or a JWKS URL is provided in the environment.
   // This includes the protected file endpoint and its associated static assets.
-  if (RTCSTATS_JWT_PUBLIC_KEY || RTCSTATS_JWT_EGHT_PUBLIC_KEY) {
+  if (RTCSTATS_JWT_PUBLIC_KEY || RTCSTATS_JWT_EGHT_PUBLIC_KEY || RTCSTATS_JWT_EGHT_JWKS_URL) {
     router.use('/rtc-visualizer/files', jwtAuth, filesRoutes)
     router.use('/rtc-visualizer', express.static(path.join(path.resolve(), 'public')))
   }
